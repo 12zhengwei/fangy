@@ -1,0 +1,89 @@
+// ============================================================
+// OB1 - 主组织块 (Main Organization Block)
+// 主程序入口，周期性调用供料单元和冲压单元功能块
+// ============================================================
+//
+// 使用方法:
+//   在TIA Portal中打开Main [OB1]
+//   将编程语言切换为SCL，将此代码粘贴到编辑器中
+// ============================================================
+
+ORGANIZATION_BLOCK "Main"
+VERSION : 0.1
+
+VAR_TEMP
+    // 临时变量
+    tempVar : Int;
+END_VAR
+
+BEGIN
+
+// ============================================================
+// 调用供料单元功能块 FB1
+// Call Supply Unit Function Block
+// ============================================================
+"FB_SupplyUnit_DB"(
+    // 输入映射 (Input Mapping)
+    StartButton     := "SU_StartButton",       // I0.0
+    StopButton      := "SU_StopButton",        // I0.1
+    ModeSwitch      := "SU_ModeSwitch",        // I0.2
+    MaterialSensor  := "SU_MaterialSensor",    // I0.3
+    LiftCylUp       := "SU_LiftCylUp",        // I0.4
+    LiftCylDown     := "SU_LiftCylDown",      // I0.5
+    TransportLeft   := "SU_TransportLeft",     // I0.6
+    TransportRight  := "SU_TransportRight",    // I0.7
+    AddMaterial     := "SU_AddMaterial",       // I1.0
+    StampingIdle    := "SU_StampingIdle",      // I1.1
+    
+    // 输出映射 (Output Mapping)
+    StartLight      => "SU_StartLight",        // Q0.0
+    BeltMotor       => "SU_BeltMotor",         // Q0.1
+    LiftCylDrive    => "SU_LiftCylDrive",     // Q0.2
+    Gripper         => "SU_Gripper",           // Q0.3
+    TransportFwd    => "SU_TransportFwd",      // Q0.4
+    TransportRev    => "SU_TransportRev",      // Q0.5
+    IdleSignalOut   => "SU_IdleSignalOut"      // Q0.6
+);
+
+// ============================================================
+// 信号传递：冲压单元空闲信号 → 供料单元
+// Signal Routing: Stamping Idle → Supply Unit Input
+// ============================================================
+// 注意：如果两个单元在同一个PLC上，需要做信号传递
+// 冲压单元的空闲输出信号连接到供料单元的空闲输入
+"DB_Global".StampingToSupply_Idle := "ST_IdleSignalOut";
+
+// ============================================================
+// 调用冲压单元功能块 FB2
+// Call Stamping Unit Function Block
+// ============================================================
+"FB_StampingUnit_DB"(
+    // 输入映射 (Input Mapping)
+    StartButton1    := "ST_StartButton1",      // I2.0
+    StartButton2    := "ST_StartButton2",      // I2.1
+    CoverUp         := "ST_CoverUp",          // I2.2
+    CoverDown       := "ST_CoverDown",        // I2.3
+    PistonUp        := "ST_PistonUp",         // I2.4
+    PistonDown      := "ST_PistonDown",       // I2.5
+    ModeSwitch      := "ST_ModeSwitch",       // I2.6
+    StopButton      := "ST_StopButton",       // I2.7
+    
+    // 输出映射 (Output Mapping)
+    CoverDrive      => "ST_CoverDrive",       // Q2.0
+    PistonDrive     => "ST_PistonDrive",      // Q2.1
+    GreenLight      => "ST_GreenLight",       // Q2.2
+    YellowLight     => "ST_YellowLight",      // Q2.3
+    Buzzer          => "ST_Buzzer",           // Q2.4
+    IdleSignalOut   => "ST_IdleSignalOut"     // Q2.5
+);
+
+// ============================================================
+// 全局状态更新 (Global Status Update)
+// ============================================================
+// 将功能块内部状态同步到全局数据块（用于HMI监控）
+"DB_Global".SupplyUnit_Step := "FB_SupplyUnit_DB".Step;
+"DB_Global".StampingUnit_Phase := "FB_StampingUnit_DB".Phase;
+"DB_Global".SupplyUnit_Running := "FB_SupplyUnit_DB".Running;
+"DB_Global".StampingUnit_Running := "FB_StampingUnit_DB".Running;
+
+END_ORGANIZATION_BLOCK

@@ -1,0 +1,41 @@
+// ============================================================
+// DB10 - 全局数据块 (Global Data Block)
+// 用于存储供料单元与冲压单元之间的通信数据
+// ============================================================
+//
+// 使用方法:
+//   在TIA Portal中创建数据块 DB10，手动添加以下变量
+//   或将此代码粘贴到SCL编辑器中
+// ============================================================
+
+DATA_BLOCK "DB_Global"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+
+  STRUCT
+    // ---- 供料单元与冲压单元通信信号 ----
+    SupplyToStamping_Idle : Bool;     // 供料单元空闲信号 → 冲压单元
+    StampingToSupply_Idle : Bool;     // 冲压单元空闲信号 → 供料单元
+    
+    // ---- 供料单元状态 ----
+    SupplyUnit_Running : Bool;        // 供料单元正在运行
+    SupplyUnit_AutoMode : Bool;       // 供料单元自动模式
+    SupplyUnit_ResetMode : Bool;      // 供料单元复位模式
+    SupplyUnit_Stopped : Bool;        // 供料单元已停止
+    SupplyUnit_MaterialAdded : Bool;  // 物料已添加
+    SupplyUnit_Step : Int := 0;       // 供料单元当前步骤号
+    
+    // ---- 冲压单元状态 ----
+    StampingUnit_Running : Bool;      // 冲压单元正在运行
+    StampingUnit_AutoMode : Bool;     // 冲压单元自动模式
+    StampingUnit_Phase : Int := 1;    // 冲压单元当前阶段 (1=等待, 2=准备, 3=冲压)
+    
+    // ---- 定时器辅助变量 ----
+    BuzzerTimer : Time := T#0ms;      // 蜂鸣器计时
+    GripperTimer : Time := T#0ms;     // 气爪动作延时
+    
+  END_STRUCT;
+  
+BEGIN
+
+END_DATA_BLOCK
