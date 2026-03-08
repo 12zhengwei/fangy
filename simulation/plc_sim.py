@@ -365,14 +365,6 @@ class StampingUnit:
         return f"{phase} - {sub}"
 
 
-def simulate_cylinder(drive_signal, up_sensor, down_sensor, delay=5):
-    """模拟气缸动作延时"""
-    if drive_signal:  # 下行
-        return False, True  # up=False, down=True
-    else:  # 上行
-        return True, False  # up=True, down=False
-
-
 def run_simulation():
     """运行完整仿真"""
     print("=" * 70)

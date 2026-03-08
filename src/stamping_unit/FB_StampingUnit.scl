@@ -48,8 +48,8 @@ VAR
     AutoMode        : Bool := FALSE; // 自动模式标志
     Stopped         : Bool := FALSE; // 停止标志
     
-    BuzzerTimer     : Int := 0;      // 蜂鸣器计时器 (周期计数)
-    BuzzerDuration  : Int := 200;    // 蜂鸣器持续时间 = 200×10ms = 2秒
+    BuzzerTimer     : Int := 0;      // 蜂鸣器计时器 (扫描周期计数)
+    BuzzerDuration  : Int := 200;    // 蜂鸣器持续时间 = 200×10ms = 2秒 (假设10ms扫描周期)
     
     RetractDelay    : Int := 0;      // 活塞收回延时
     

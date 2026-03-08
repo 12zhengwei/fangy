@@ -8,6 +8,11 @@
 //   2. 皮带输送 → 夹取 → 搬运 → 放置 → 返回
 //   3. 支持启动/停止/恢复/复位功能
 //
+// 注意: 延时计数基于PLC扫描周期。假设扫描周期约为10ms:
+//   - GripDelay >= 50  → 约500ms气爪夹紧延时
+//   - PlaceDelay >= 30 → 约300ms松开延时
+//   如扫描周期不同，请相应调整阈值。
+//
 // 使用方法:
 //   在TIA Portal中创建FB1，编程语言选择SCL
 //   将此代码复制粘贴到编辑器中
@@ -178,8 +183,8 @@ IF Running AND AutoMode THEN
             Gripper := TRUE;  // 气爪夹紧
             GripDelay := GripDelay + 1;
             
-            // 夹紧延时（确保夹紧到位）
-            IF GripDelay >= 50 THEN  // 约500ms延时(10ms周期×50)
+            // 夹紧延时（确保夹紧到位，约500ms：10ms扫描周期×50次）
+            IF GripDelay >= 50 THEN
                 Step := 5;
             END_IF;
         
@@ -218,7 +223,7 @@ IF Running AND AutoMode THEN
         8:
             PlaceDelay := PlaceDelay + 1;
             
-            IF PlaceDelay >= 30 THEN  // 松开延时
+            IF PlaceDelay >= 30 THEN  // 松开延时（约300ms：10ms扫描周期×30次）
                 LiftCylDrive := FALSE;  // 升降气缸上行
                 
                 IF LiftCylUp THEN
