@@ -1,0 +1,319 @@
+// ============================================================
+// FB1 - 供料单元功能块 (Supply Unit Function Block)
+// 任务二：供料单元自动运行功能
+// ============================================================
+//
+// 功能描述:
+//   1. 自动模式下，添加物料并启动后，自动完成供料流程
+//   2. 皮带输送 → 夹取 → 搬运 → 放置 → 返回
+//   3. 支持启动/停止/恢复/复位功能
+//
+// 使用方法:
+//   在TIA Portal中创建FB1，编程语言选择SCL
+//   将此代码复制粘贴到编辑器中
+// ============================================================
+
+FUNCTION_BLOCK "FB_SupplyUnit"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+
+VAR_INPUT
+    // ---- 输入信号 ----
+    StartButton     : Bool;   // I0.0 启动按钮
+    StopButton      : Bool;   // I0.1 停止按钮
+    ModeSwitch      : Bool;   // I0.2 模式开关 (1=自动, 0=复位)
+    MaterialSensor  : Bool;   // I0.3 物料检测传感器
+    LiftCylUp       : Bool;   // I0.4 升降气缸上限位
+    LiftCylDown     : Bool;   // I0.5 升降气缸下限位
+    TransportLeft   : Bool;   // I0.6 搬运初始位置(左)
+    TransportRight  : Bool;   // I0.7 搬运右侧位置
+    AddMaterial     : Bool;   // I1.0 添加物料按钮
+    StampingIdle    : Bool;   // I1.1 冲压单元空闲信号
+END_VAR
+
+VAR_OUTPUT
+    // ---- 输出信号 ----
+    StartLight      : Bool;   // Q0.0 启动指示灯
+    BeltMotor       : Bool;   // Q0.1 皮带电机
+    LiftCylDrive    : Bool;   // Q0.2 升降气缸 (1=下行)
+    Gripper         : Bool;   // Q0.3 气爪 (1=夹紧)
+    TransportFwd    : Bool;   // Q0.4 搬运电机正转
+    TransportRev    : Bool;   // Q0.5 搬运电机反转
+    IdleSignalOut   : Bool;   // Q0.6 空闲信号输出
+END_VAR
+
+VAR
+    // ---- 内部变量 ----
+    Step            : Int := 0;      // 当前步骤号
+    Running         : Bool := FALSE; // 运行中标志
+    AutoMode        : Bool := FALSE; // 自动模式标志
+    Stopped         : Bool := FALSE; // 停止标志（用于恢复）
+    MaterialAdded   : Bool := FALSE; // 物料已添加标志
+    StartButton_RE  : Bool := FALSE; // 启动按钮上升沿
+    StartButton_Old : Bool := FALSE; // 启动按钮上一周期值
+    StopButton_RE   : Bool := FALSE; // 停止按钮上升沿
+    StopButton_Old  : Bool := FALSE; // 停止按钮上一周期值
+    AddMat_RE       : Bool := FALSE; // 添加物料上升沿
+    AddMat_Old      : Bool := FALSE; // 添加物料上一周期值
+    GripDelay       : Int := 0;      // 气爪动作延时计数
+    PlaceDelay      : Int := 0;      // 放置延时计数
+END_VAR
+
+BEGIN
+
+// ============================================================
+// 边沿检测 (Edge Detection)
+// ============================================================
+StartButton_RE := StartButton AND NOT StartButton_Old;
+StartButton_Old := StartButton;
+
+StopButton_RE := StopButton AND NOT StopButton_Old;
+StopButton_Old := StopButton;
+
+AddMat_RE := AddMaterial AND NOT AddMat_Old;
+AddMat_Old := AddMaterial;
+
+// ============================================================
+// 模式选择 (Mode Selection)
+// ============================================================
+AutoMode := ModeSwitch;  // 1=自动, 0=手动/复位
+
+// ============================================================
+// 添加物料处理 (Add Material)
+// ============================================================
+IF AddMat_RE AND AutoMode THEN
+    MaterialAdded := TRUE;
+END_IF;
+
+// ============================================================
+// 停止处理 (Stop Handling)
+// ============================================================
+IF StopButton_RE AND Running THEN
+    Running := FALSE;
+    Stopped := TRUE;
+    StartLight := FALSE;
+    // 停止所有输出
+    BeltMotor := FALSE;
+    TransportFwd := FALSE;
+    TransportRev := FALSE;
+    // 注意：气缸和气爪保持当前状态
+END_IF;
+
+// ============================================================
+// 启动/恢复/复位处理 (Start/Resume/Reset Handling)
+// ============================================================
+IF StartButton_RE THEN
+    IF AutoMode THEN
+        // ---- 自动模式 ----
+        IF Stopped THEN
+            // 恢复运行：从当前步骤继续
+            Running := TRUE;
+            Stopped := FALSE;
+            StartLight := TRUE;
+        ELSIF NOT Running AND MaterialAdded THEN
+            // 首次启动
+            Running := TRUE;
+            Stopped := FALSE;
+            StartLight := TRUE;
+            Step := 0;
+        END_IF;
+    ELSE
+        // ---- 复位模式 ----
+        IF Stopped OR NOT Running THEN
+            // 执行复位
+            Running := TRUE;
+            Step := 100;  // 复位步骤
+        END_IF;
+    END_IF;
+END_IF;
+
+// ============================================================
+// 自动运行状态机 (Automatic Operation State Machine)
+// ============================================================
+IF Running AND AutoMode THEN
+    
+    CASE Step OF
+        
+        // ---- Step 0: 空闲等待/初始化 ----
+        0:
+            BeltMotor := FALSE;
+            LiftCylDrive := FALSE;  // 气缸上行
+            Gripper := FALSE;       // 气爪松开
+            TransportFwd := FALSE;
+            TransportRev := FALSE;
+            
+            IF MaterialAdded THEN
+                Step := 1;  // 进入等待空闲信号步骤
+            END_IF;
+        
+        // ---- Step 1: 等待冲压单元空闲信号 ----
+        1:
+            IF StampingIdle THEN
+                Step := 2;  // 收到空闲信号，开始输送
+            END_IF;
+            // 如空闲信号未给出，则等待
+        
+        // ---- Step 2: 皮带电机驱动，输送物料至上料点 ----
+        2:
+            BeltMotor := TRUE;  // 上料电机使能，驱动皮带
+            
+            IF MaterialSensor THEN
+                // 上料点检测到物料
+                BeltMotor := FALSE;  // 上料电机停止
+                Step := 3;
+            END_IF;
+        
+        // ---- Step 3: 升降气缸下行，带动气爪下行 ----
+        3:
+            LiftCylDrive := TRUE;  // 升降气缸下行
+            
+            IF LiftCylDown THEN
+                // 到达下限位
+                Step := 4;
+                GripDelay := 0;
+            END_IF;
+        
+        // ---- Step 4: 气爪夹取物料 ----
+        4:
+            Gripper := TRUE;  // 气爪夹紧
+            GripDelay := GripDelay + 1;
+            
+            // 夹紧延时（确保夹紧到位）
+            IF GripDelay >= 50 THEN  // 约500ms延时(10ms周期×50)
+                Step := 5;
+            END_IF;
+        
+        // ---- Step 5: 升降气缸上行 ----
+        5:
+            LiftCylDrive := FALSE;  // 升降气缸上行
+            
+            IF LiftCylUp THEN
+                // 到达上限位
+                Step := 6;
+            END_IF;
+        
+        // ---- Step 6: 搬运电机正转，从初始位置向右移动 ----
+        6:
+            TransportFwd := TRUE;   // 搬运电机正转
+            TransportRev := FALSE;
+            
+            IF TransportRight THEN
+                // 到达右侧位置
+                TransportFwd := FALSE;  // 搬运电机停止正转
+                Step := 7;
+            END_IF;
+        
+        // ---- Step 7: 升降气缸下行，气爪松开放下物料 ----
+        7:
+            LiftCylDrive := TRUE;  // 升降气缸下行
+            
+            IF LiftCylDown THEN
+                // 到达下限位
+                Gripper := FALSE;  // 气爪松开，释放物料
+                PlaceDelay := 0;
+                Step := 8;
+            END_IF;
+        
+        // ---- Step 8: 放置完成，升降气缸上行 ----
+        8:
+            PlaceDelay := PlaceDelay + 1;
+            
+            IF PlaceDelay >= 30 THEN  // 松开延时
+                LiftCylDrive := FALSE;  // 升降气缸上行
+                
+                IF LiftCylUp THEN
+                    Step := 9;
+                END_IF;
+            END_IF;
+        
+        // ---- Step 9: 搬运电机反转，回到初始位置 ----
+        9:
+            TransportRev := TRUE;   // 搬运电机反转
+            TransportFwd := FALSE;
+            
+            IF TransportLeft THEN
+                // 到达初始位置
+                TransportRev := FALSE;  // 搬运电机停止
+                Step := 10;
+            END_IF;
+        
+        // ---- Step 10: 一个周期完成 ----
+        10:
+            // 回到初始状态
+            BeltMotor := FALSE;
+            LiftCylDrive := FALSE;
+            Gripper := FALSE;
+            TransportFwd := FALSE;
+            TransportRev := FALSE;
+            
+            Running := FALSE;
+            StartLight := FALSE;  // 指示灯熄灭
+            MaterialAdded := FALSE;  // 清除物料标志，等待下次添加
+            Step := 0;
+        
+    END_CASE;
+
+END_IF;
+
+// ============================================================
+// 复位状态机 (Reset State Machine)
+// ============================================================
+IF Running AND NOT AutoMode THEN
+    
+    CASE Step OF
+        
+        // ---- 复位步骤100: 开始复位 ----
+        100:
+            // 松开气爪
+            Gripper := FALSE;
+            // 升降气缸上行
+            LiftCylDrive := FALSE;
+            BeltMotor := FALSE;
+            TransportFwd := FALSE;
+            TransportRev := FALSE;
+            Step := 101;
+        
+        // ---- 复位步骤101: 等待气缸上行到位 ----
+        101:
+            IF LiftCylUp THEN
+                // 如果不在初始位置(左侧)，则反转回位
+                IF NOT TransportLeft THEN
+                    TransportRev := TRUE;
+                    Step := 102;
+                ELSE
+                    Step := 103;  // 已在初始位置
+                END_IF;
+            END_IF;
+        
+        // ---- 复位步骤102: 搬运电机回位 ----
+        102:
+            IF TransportLeft THEN
+                TransportRev := FALSE;
+                Step := 103;
+            END_IF;
+        
+        // ---- 复位步骤103: 复位完成 ----
+        103:
+            BeltMotor := FALSE;
+            LiftCylDrive := FALSE;
+            Gripper := FALSE;
+            TransportFwd := FALSE;
+            TransportRev := FALSE;
+            
+            Running := FALSE;
+            Stopped := FALSE;
+            StartLight := FALSE;  // 指示灯熄灭
+            MaterialAdded := FALSE;
+            Step := 0;
+        
+    END_CASE;
+    
+END_IF;
+
+// ============================================================
+// 空闲信号输出 (Idle Signal Output)
+// ============================================================
+// 当供料单元不在运行且步骤为0时，输出空闲信号
+IdleSignalOut := NOT Running AND (Step = 0);
+
+END_FUNCTION_BLOCK

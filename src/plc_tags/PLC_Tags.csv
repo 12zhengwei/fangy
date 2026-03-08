@@ -1,0 +1,42 @@
+// ============================================================
+// PLC Tag Table - 可导入TIA Portal的变量表
+// PLC_Tags.csv - Importable to TIA Portal
+// ============================================================
+// Format: Name, DataType, Address, Comment
+//
+// 使用方法 (Import Method):
+//   TIA Portal → PLC变量 → 右键 → 导入 → 选择此CSV文件
+// ============================================================
+
+Name,DataType,Address,Comment
+SU_StartButton,Bool,%I0.0,供料单元启动按钮
+SU_StopButton,Bool,%I0.1,供料单元停止按钮
+SU_ModeSwitch,Bool,%I0.2,供料模式开关(1=自动 0=手动/复位)
+SU_MaterialSensor,Bool,%I0.3,上料点物料检测传感器
+SU_LiftCylUp,Bool,%I0.4,升降气缸上限位
+SU_LiftCylDown,Bool,%I0.5,升降气缸下限位
+SU_TransportLeft,Bool,%I0.6,搬运电机初始位置(左侧)
+SU_TransportRight,Bool,%I0.7,搬运电机右侧位置
+SU_AddMaterial,Bool,%I1.0,添加物料按钮
+SU_StampingIdle,Bool,%I1.1,冲压单元空闲信号输入
+SU_StartLight,Bool,%Q0.0,启动按钮指示灯
+SU_BeltMotor,Bool,%Q0.1,皮带电机(上料)
+SU_LiftCylDrive,Bool,%Q0.2,升降气缸驱动(1=下行)
+SU_Gripper,Bool,%Q0.3,气爪(1=夹紧)
+SU_TransportFwd,Bool,%Q0.4,搬运电机正转
+SU_TransportRev,Bool,%Q0.5,搬运电机反转
+SU_IdleSignalOut,Bool,%Q0.6,供料单元空闲信号输出
+ST_StartButton1,Bool,%I2.0,冲压启动按钮1
+ST_StartButton2,Bool,%I2.1,冲压启动按钮2
+ST_CoverUp,Bool,%I2.2,保护罩抬起到位
+ST_CoverDown,Bool,%I2.3,保护罩落下到位
+ST_PistonUp,Bool,%I2.4,活塞上限位
+ST_PistonDown,Bool,%I2.5,活塞下限位
+ST_ModeSwitch,Bool,%I2.6,冲压模式开关(1=自动)
+ST_StopButton,Bool,%I2.7,冲压停止按钮
+ST_CoverDrive,Bool,%Q2.0,保护罩驱动(1=抬起)
+ST_PistonDrive,Bool,%Q2.1,活塞驱动(1=下压)
+ST_GreenLight,Bool,%Q2.2,绿灯(空闲/等待)
+ST_YellowLight,Bool,%Q2.3,黄灯(准备)
+ST_Buzzer,Bool,%Q2.4,蜂鸣器
+ST_IdleSignalOut,Bool,%Q2.5,空闲信号输出至供料单元

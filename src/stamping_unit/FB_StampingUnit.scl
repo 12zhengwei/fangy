@@ -1,0 +1,243 @@
+// ============================================================
+// FB2 - 冲压单元功能块 (Stamping Unit Function Block)
+// 任务三：冲压单元自动运行功能
+// ============================================================
+//
+// 功能描述:
+//   冲压机共有三个工作阶段:
+//   (1) 等待阶段: 保护罩落下，活塞收回，绿灯亮，空闲信号
+//   (2) 准备阶段: 保护罩抬起，更换物料，黄灯亮，绿灯灭
+//   (3) 冲压阶段: 保护罩落下，双按钮启动，活塞下压/收回，蜂鸣器2S
+//
+// 使用方法:
+//   在TIA Portal中创建FB2，编程语言选择SCL
+//   将此代码复制粘贴到编辑器中
+// ============================================================
+
+FUNCTION_BLOCK "FB_StampingUnit"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+
+VAR_INPUT
+    // ---- 输入信号 ----
+    StartButton1    : Bool;   // I2.0 启动按钮1
+    StartButton2    : Bool;   // I2.1 启动按钮2
+    CoverUp         : Bool;   // I2.2 保护罩抬起到位
+    CoverDown       : Bool;   // I2.3 保护罩落下到位
+    PistonUp        : Bool;   // I2.4 活塞上限位
+    PistonDown      : Bool;   // I2.5 活塞下限位
+    ModeSwitch      : Bool;   // I2.6 模式开关 (1=自动)
+    StopButton      : Bool;   // I2.7 停止按钮
+END_VAR
+
+VAR_OUTPUT
+    // ---- 输出信号 ----
+    CoverDrive      : Bool;   // Q2.0 保护罩驱动 (1=抬起, 0=落下)
+    PistonDrive     : Bool;   // Q2.1 活塞驱动 (1=下压, 0=收回)
+    GreenLight      : Bool;   // Q2.2 绿灯 (空闲/等待)
+    YellowLight     : Bool;   // Q2.3 黄灯 (准备)
+    Buzzer          : Bool;   // Q2.4 蜂鸣器
+    IdleSignalOut   : Bool;   // Q2.5 空闲信号输出
+END_VAR
+
+VAR
+    // ---- 内部变量 ----
+    Phase           : Int := 1;      // 当前阶段 (1=等待, 2=准备, 3=冲压)
+    SubStep         : Int := 0;      // 阶段内子步骤
+    Running         : Bool := FALSE; // 运行中标志
+    AutoMode        : Bool := FALSE; // 自动模式标志
+    Stopped         : Bool := FALSE; // 停止标志
+    
+    BuzzerTimer     : Int := 0;      // 蜂鸣器计时器 (周期计数)
+    BuzzerDuration  : Int := 200;    // 蜂鸣器持续时间 = 200×10ms = 2秒
+    
+    RetractDelay    : Int := 0;      // 活塞收回延时
+    
+    StopButton_RE   : Bool := FALSE; // 停止按钮上升沿
+    StopButton_Old  : Bool := FALSE; // 停止按钮上一周期值
+    
+    CoverUp_RE      : Bool := FALSE; // 保护罩抬起上升沿
+    CoverUp_Old     : Bool := FALSE;
+END_VAR
+
+BEGIN
+
+// ============================================================
+// 边沿检测 (Edge Detection)
+// ============================================================
+StopButton_RE := StopButton AND NOT StopButton_Old;
+StopButton_Old := StopButton;
+
+CoverUp_RE := CoverUp AND NOT CoverUp_Old;
+CoverUp_Old := CoverUp;
+
+// ============================================================
+// 模式选择 (Mode Selection)
+// ============================================================
+AutoMode := ModeSwitch;
+
+// ============================================================
+// 自动模式启动 (Auto Mode Start)
+// ============================================================
+IF AutoMode AND NOT Running AND NOT Stopped THEN
+    Running := TRUE;
+    Phase := 1;
+    SubStep := 0;
+END_IF;
+
+// ============================================================
+// 停止处理 (Stop Handling)
+// ============================================================
+IF StopButton_RE AND Running THEN
+    Running := FALSE;
+    Stopped := TRUE;
+    // 保持当前阶段和子步骤，以便恢复
+END_IF;
+
+// ============================================================
+// 自动运行状态机 (Automatic Operation State Machine)
+// ============================================================
+IF Running AND AutoMode THEN
+    
+    CASE Phase OF
+    
+        // ========================================================
+        // 阶段一：等待阶段 (Waiting Phase)
+        // --------------------------------------------------------
+        // 保护罩落下，活塞收回，检测活塞上限位
+        // 如果有 → 绿灯常亮，发出空闲信号
+        // ========================================================
+        1:
+            CASE SubStep OF
+                
+                // 初始化等待阶段
+                0:
+                    CoverDrive := FALSE;    // 保护罩落下
+                    PistonDrive := FALSE;   // 活塞收回
+                    YellowLight := FALSE;   // 黄灯灭
+                    Buzzer := FALSE;        // 蜂鸣器关
+                    SubStep := 1;
+                
+                // 等待保护罩落下和活塞收回
+                1:
+                    IF CoverDown AND PistonUp THEN
+                        // 保护罩已落下，活塞已收回到上限位
+                        GreenLight := TRUE;     // 绿灯常亮
+                        IdleSignalOut := TRUE;  // 发出空闲信号给供料单元
+                        SubStep := 2;
+                    END_IF;
+                
+                // 等待物料到达（保护罩被抬起表示物料已放置/需要更换）
+                2:
+                    // 当保护罩被抬起时，进入准备阶段
+                    IF CoverUp THEN
+                        Phase := 2;  // 进入准备阶段
+                        SubStep := 0;
+                    END_IF;
+                    
+            END_CASE;
+        
+        // ========================================================
+        // 阶段二：准备阶段 (Preparation Phase)
+        // --------------------------------------------------------
+        // 保护罩抬起，活塞保持收回，更换物料
+        // 黄灯亮起，绿灯熄灭，空闲信号消失
+        // ========================================================
+        2:
+            CASE SubStep OF
+                
+                // 进入准备阶段
+                0:
+                    CoverDrive := TRUE;     // 保护罩抬起
+                    PistonDrive := FALSE;   // 活塞保持收回状态
+                    GreenLight := FALSE;    // 绿灯熄灭
+                    YellowLight := TRUE;    // 黄灯亮起
+                    IdleSignalOut := FALSE; // 空闲信号消失
+                    SubStep := 1;
+                
+                // 等待物料更换完成并落下保护罩
+                // 操作员更换物料后，需要落下保护罩
+                1:
+                    // 检测保护罩落下
+                    IF CoverDown THEN
+                        CoverDrive := FALSE;  // 确保保护罩落下
+                        SubStep := 2;
+                    END_IF;
+                
+                // 等待双按钮同时按下
+                2:
+                    IF StartButton1 AND StartButton2 AND CoverDown THEN
+                        // 检测到保护罩和按钮信号
+                        Phase := 3;  // 进入冲压阶段
+                        SubStep := 0;
+                    END_IF;
+                    
+            END_CASE;
+        
+        // ========================================================
+        // 阶段三：冲压阶段 (Stamping Phase)
+        // --------------------------------------------------------
+        // 保护罩落下后按下两个启动按钮
+        // 检测到信号后：活塞落下 → 检测下限位 → 黄灯灭
+        // → 活塞收回 → 蜂鸣器鸣叫2S → 进入等待状态
+        // ========================================================
+        3:
+            CASE SubStep OF
+                
+                // 开始冲压：活塞下压
+                0:
+                    PistonDrive := TRUE;  // 活塞下压
+                    SubStep := 1;
+                
+                // 等待活塞到达下限位
+                1:
+                    IF PistonDown THEN
+                        // 活塞到达下限位置
+                        YellowLight := FALSE;   // 黄灯熄灭
+                        PistonDrive := FALSE;    // 活塞收回
+                        SubStep := 2;
+                        RetractDelay := 0;
+                    END_IF;
+                
+                // 等待活塞收回到上限位
+                2:
+                    IF PistonUp THEN
+                        // 活塞已收回，启动蜂鸣器
+                        Buzzer := TRUE;
+                        BuzzerTimer := 0;
+                        SubStep := 3;
+                    END_IF;
+                
+                // 蜂鸣器鸣叫2秒
+                3:
+                    BuzzerTimer := BuzzerTimer + 1;
+                    
+                    IF BuzzerTimer >= BuzzerDuration THEN
+                        // 2秒到，蜂鸣器停止
+                        Buzzer := FALSE;
+                        BuzzerTimer := 0;
+                        
+                        // 进入等待状态
+                        Phase := 1;
+                        SubStep := 0;
+                    END_IF;
+                    
+            END_CASE;
+    
+    END_CASE;
+    
+END_IF;
+
+// ============================================================
+// 非运行状态时关闭所有输出 (Safety: Turn off outputs when not running)
+// ============================================================
+IF NOT Running AND NOT Stopped THEN
+    CoverDrive := FALSE;
+    PistonDrive := FALSE;
+    GreenLight := FALSE;
+    YellowLight := FALSE;
+    Buzzer := FALSE;
+    IdleSignalOut := FALSE;
+END_IF;
+
+END_FUNCTION_BLOCK
